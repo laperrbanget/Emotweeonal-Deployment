@@ -1,0 +1,146 @@
+{
+  "model_name": "emotion_linear_svc",
+  "version": "1.0.0",
+  "trained_at_utc": "2026-12-12T13:01:04+00:00",
+  "trained_on": {
+    "file": "Dataset/processed/EmoTweetID-Human-preprocessed.csv",
+    "n_train": 2200,
+    "text_version": "text_clean",
+    "label_source": "human",
+    "dedup": true
+  },
+  "labels": [
+    "anger",
+    "disgust",
+    "fear",
+    "joy",
+    "sadness",
+    "surprise"
+  ],
+  "label_mapping_id": {
+    "anger": "marah",
+    "disgust": "jijik",
+    "fear": "takut",
+    "joy": "senang",
+    "sadness": "sedih",
+    "surprise": "heran"
+  },
+  "pipeline": {
+    "steps": [
+      "prep:src.model.TextPreprocessor",
+      "tfidf:TfidfVectorizer",
+      "clf:LinearSVC"
+    ],
+    "tfidf_params": {
+      "ngram_range": [
+        1,
+        1
+      ],
+      "min_df": 1,
+      "sublinear_tf": true
+    },
+    "clf_params": {
+      "C": 0.1,
+      "class_weight": null,
+      "random_state": 42
+    },
+    "preprocess": {
+      "remove_stop": true,
+      "stem": true,
+      "source": "src/preprocess.py"
+    },
+    "input": "raw tweet (str) -> pipeline melakukan preprocessing sendiri"
+  },
+  "metrics": {
+    "fixed_config_5fold": {
+      "f1_macro_mean": 0.851145,
+      "f1_macro_std": 0.016786,
+      "f1_macro_mean_labelset6": 0.851318,
+      "accuracy_mean": 0.848182,
+      "source": "S4-clean / S5-hh (prediksi identik), folds resmi seed 42"
+    },
+    "nested_cv_5fold": {
+      "f1_macro_mean": 0.847425,
+      "f1_macro_std": 0.016871,
+      "source": "S2-SVM, tuning di dalam fold latih"
+    },
+    "note": "Dua angka sah untuk pertanyaan berbeda; fixed_config dipakai untuk artefak ini."
+  },
+  "baseline_indobert": {
+    "f1_macro_mean": 0.856842,
+    "f1_macro_std": 0.021068,
+    "source": "S5-indobert",
+    "delta_vs_this_model": 0.005709,
+    "paired_bootstrap_95ci": [
+      -0.005394,
+      0.016757
+    ],
+    "mcnemar_exact_p": 0.372332,
+    "verdict": "setara (selisih < std, CI memuat nol)"
+  },
+  "known_limitations": {
+    "keyword_dependency": {
+      "f1_macro_masked_test": 0.279949,
+      "drop": -0.6712,
+      "source": "S5-mask-test (24 keyword pengumpulan data dimask)"
+    },
+    "other_class_keyword_only": {
+      "accuracy": 0.197,
+      "source": "S5-subset subset_hanya_kelas_lain"
+    },
+    "not_a_diagnosis_system": "bergantung kata kunci dataset; lemah pada sarkasme dan negasi kompleks"
+  },
+  "environment": {
+    "python": "3.11.9",
+    "scikit-learn": "1.9.0",
+    "joblib": "1.6.0"
+  },
+  "artefact": {
+    "file": "models/emotion_linear_svc.joblib",
+    "size_mb": 0.31,
+    "sha256": "6eddd990f5fbd37d47974424414714d041c3d989c8a090519ed7064c7e1f4bfa"
+  },
+  "verification": {
+    "gate1_preprocess_identik": "2200/2200",
+    "gate2_fold0_vs_notebook": "440/440 prediksi identik",
+    "fit_time_full_2200_s": 0.0,
+    "preprocess_latency": {
+      "cold_corpus_ms_per_tweet": 106.6,
+      "warm_ms_per_tweet_p50": 0.0,
+      "warm_ms_per_tweet_p95": 0.0,
+      "note": "cold = 2200 tweet pertama tanpa cache (Sastrawi harus men-stem kata OOV, inilah kondisi tweet baru); warm = kata sudah tercache di stemmer Sastrawi (~0 ms). Latensi request nyata ada di antara keduanya dan wajib diukur ulang di Fase 2 pada proses baru dengan teks unseen."
+    }
+  },
+  "git_branch": "deployment",
+  "confidence_calibration": {
+    "type": "softmax atas decision score LinearSVC (bukan probabilitas terkalibrasi)",
+    "oof_distribution": {
+      "p5": 0.213,
+      "p25": 0.251,
+      "p50": 0.296,
+      "p75": 0.373,
+      "p95": 0.609
+    },
+    "threshold": 0.25,
+    "tradeoff": {
+      "flagged_pct": 24.7,
+      "accuracy_flagged": 0.7201,
+      "accuracy_rest": 0.8902,
+      "gap": 0.1701
+    },
+    "alternatif_ketat": {
+      "threshold": 0.22,
+      "flagged_pct": 7.5,
+      "accuracy_flagged": 0.6424,
+      "accuracy_rest": 0.8649
+    },
+    "source": "refit 5 fold pipeline produksi pada folds.csv seed 42, prediksi OOF identik dengan S4-clean (F1 0,851318)"
+  },
+  "serving_latency": {
+    "cold_start_s": 3.5,
+    "http_roundtrip_p50_ms": 207,
+    "http_roundtrip_p95_ms": 263,
+    "internal_predict_p50_ms": 1.5,
+    "note": "diukur lokal Windows (uvicorn 1 proses). Overhead ~200 ms dari HTTP client + uvicorn, bukan model."
+  }
+}

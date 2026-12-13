@@ -73,30 +73,43 @@ COMPARISON = {'catatan': 'Semua angka = Macro F1 dari prediksi out-of-fold 2.200
 
 
 
-def _api_url():
-    """Urutan: st.secrets (Streamlit Cloud) -> env var -> default lokal."""
-    try:
-        if "API_URL" in st.secrets:
-            return st.secrets["API_URL"]
-    except Exception:
-        pass
-    return os.getenv("API_URL", "http://localhost:8000")
+from src.inference import EmotionPredictor, InputError
 
 
-API_URL = _api_url()
+class _Lokal:
+    """Shim supaya alur render di bawah tidak perlu diubah: meniru objek response."""
+    def __init__(self, d, status_code=200):
+        self._d = d
+        self.status_code = status_code
+
+    def json(self):
+        return self._d
+
+
+@st.cache_resource(show_spinner="Memuat model...")
+def _muat_model():
+    """Model dimuat in-process - tidak butuh API terpisah (batas free tier hosting)."""
+    return EmotionPredictor()
+
+
+PREDIKTOR, INFO_MODEL, GAGAL_MUAT = None, None, None
+try:
+    PREDIKTOR = _muat_model()
+    INFO_MODEL = PREDIKTOR.model_info()
+except Exception as e:  # pragma: no cover
+    GAGAL_MUAT = e
 
 st.set_page_config(page_title="Emotweeonal - Demo Emosi Tweet", page_icon="🙂")
 st.title("Demo Klasifikasi Emosi Tweet")
 st.caption("TF-IDF + LinearSVC - Macro F1 0,851 (5-fold) - 6 emosi Ekman")
 
 with st.sidebar:
-    st.subheader("API")
-    st.code(API_URL, language=None)
-    try:
-        info = requests.get(f"{API_URL}/model-info", timeout=5).json()
-        st.success(f"model v{info['version']} - {info['n_features']} fitur")
-    except Exception:
-        st.error("API tidak merespons")
+    st.subheader("Model")
+    if INFO_MODEL is not None:
+        st.success(f"v{INFO_MODEL['version']} - {INFO_MODEL['n_features']:,} fitur")
+        st.caption("Dimuat in-process, tanpa API terpisah")
+    else:
+        st.error(f"Model gagal dimuat: {GAGAL_MUAT}")
     st.markdown("---")
     st.warning("Model bergantung pada kata kunci dataset. Menghapus keyword menjatuhkan Macro F1 "
                "dari 0,851 ke 0,280.")
@@ -119,15 +132,18 @@ with tab_demo:
         else:
             r = None
             try:
-                r = requests.post(f"{API_URL}/predict",
-                                  json={"text": teks, "top_k_words": 6, "model": kode_model},
-                                  timeout=60)
+                if PREDIKTOR is None:
+                    raise RuntimeError(f"Model gagal dimuat: {GAGAL_MUAT}")
+                if kode_model == "indobert":
+                    r = _Lokal(None, status_code=503)
+                else:
+                    r = _Lokal(PREDIKTOR.predict_one(teks, top_k_words=6))
             except Exception as e:
                 st.error(f"Gagal menghubungi API: {e}")
             if r is not None:
                 if r.status_code == 503:
-                    st.warning("Backend **IndoBERT** belum tersedia di API ini. "
-                               "Letakkan checkpoint di `models/indobert/` lalu restart API.")
+                    st.warning("Backend **IndoBERT** tidak ikut di demo publik ini (checkpoint 500 MB). "
+                               "Demo memuat TF-IDF + LinearSVC in-process.")
                 elif r.status_code != 200:
                     st.error(r.json().get("error", {}).get("message", f"HTTP {r.status_code}"))
                 else:
